@@ -1,12 +1,10 @@
-cmake_minimum_required(VERSION 2.4.4)
+cmake_minimum_required(VERSION 3.1)
+
 set(CMAKE_ALLOW_LOOSE_LOOP_CONSTRUCTS ON)
 
-project(zlib C)
+project(zlib VERSION "1.2.13" LANGUAGES C)
 
-set(VERSION "1.2.13")
-
-option(ENABLE_SHARED "Build shared library" YES)
-option(ENABLE_STATIC "Build static library" YES)
+set(VERSION "${PROJECT_VERSION}")
 
 include(GNUInstallDirs)
 
@@ -44,7 +42,7 @@ if(HAVE_STDDEF_H)
 endif()
 check_type_size(off64_t OFF64_T)
 if(HAVE_OFF64_T)
-   add_definitions(-D_LARGEFILE64_SOURCE=1)
+   add_compile_definitions(_LARGEFILE64_SOURCE=1)
 endif()
 set(CMAKE_REQUIRED_DEFINITIONS) # clear variable
 
@@ -53,7 +51,7 @@ set(CMAKE_REQUIRED_DEFINITIONS) # clear variable
 #
 check_function_exists(fseeko HAVE_FSEEKO)
 if(NOT HAVE_FSEEKO)
-    add_definitions(-DNO_FSEEKO)
+    add_compile_definitions(NO_FSEEKO)
 endif()
 
 #
@@ -63,9 +61,8 @@ check_include_file(unistd.h Z_HAVE_UNISTD_H)
 
 if(MSVC)
     set(CMAKE_DEBUG_POSTFIX "d")
-    add_definitions(-D_CRT_SECURE_NO_DEPRECATE)
-    add_definitions(-D_CRT_NONSTDC_NO_DEPRECATE)
-    include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+    add_compile_definitions(_CRT_SECURE_NO_DEPRECATE)
+    add_compile_definitions(_CRT_NONSTDC_NO_DEPRECATE)
 endif()
 
 # if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
@@ -83,9 +80,9 @@ endif()
 # set(ZLIB_PC ${CMAKE_CURRENT_BINARY_DIR}/zlib.pc)
 # configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/zlib.pc.cmakein
 # 		${ZLIB_PC} @ONLY)
-configure_file(	${CMAKE_CURRENT_SOURCE_DIR}/zconf.h.cmakein
-		${CMAKE_CURRENT_BINARY_DIR}/zconf.h @ONLY)
-include_directories(${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR})
+configure_file(${PROJECT_SOURCE_DIR}/zconf.h.cmakein
+		${PROJECT_BINARY_DIR}/zconf.h @ONLY)
+include_directories(${PROJECT_BINARY_DIR} ${PROJECT_SOURCE_DIR})
 
 
 #============================================================================
@@ -93,7 +90,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR})
 #============================================================================
 
 set(ZLIB_PUBLIC_HDRS
-    ${CMAKE_CURRENT_BINARY_DIR}/zconf.h
+    ${PROJECT_BINARY_DIR}/zconf.h
     zlib.h
 )
 set(ZLIB_PRIVATE_HDRS
@@ -132,7 +129,7 @@ if(NOT MINGW)
 endif()
 
 # parse the full version number from zlib.h and include in ZLIB_FULL_VERSION
-file(READ ${CMAKE_CURRENT_SOURCE_DIR}/zlib.h _zlib_h_contents)
+file(READ ${PROJECT_SOURCE_DIR}/zlib.h _zlib_h_contents)
 string(REGEX REPLACE ".*#define[ \t]+ZLIB_VERSION[ \t]+\"([-0-9A-Za-z.]+)\".*"
     "\\1" ZLIB_FULL_VERSION ${_zlib_h_contents})
 
@@ -142,26 +139,28 @@ if(MINGW)
         set(CMAKE_RC_COMPILER windres.exe)
     endif()
 
-    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/zlib1rc.obj
+    add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/zlib1rc.obj
                        COMMAND ${CMAKE_RC_COMPILER}
                             -D GCC_WINDRES
-                            -I ${CMAKE_CURRENT_SOURCE_DIR}
-                            -I ${CMAKE_CURRENT_BINARY_DIR}
-                            -o ${CMAKE_CURRENT_BINARY_DIR}/zlib1rc.obj
-                            -i ${CMAKE_CURRENT_SOURCE_DIR}/win32/zlib1.rc)
-    set(ZLIB_DLL_SRCS ${CMAKE_CURRENT_BINARY_DIR}/zlib1rc.obj)
+                            -I ${PROJECT_SOURCE_DIR}
+                            -I ${PROJECT_BINARY_DIR}
+                            -o ${PROJECT_BINARY_DIR}/zlib1rc.obj
+                            -i ${PROJECT_SOURCE_DIR}/win32/zlib1.rc)
+    set(ZLIB_DLL_SRCS ${PROJECT_BINARY_DIR}/zlib1rc.obj)
 endif(MINGW)
 
-if(ENABLE_SHARED)
-	add_library(zlib SHARED ${ZLIB_SRCS} ${ZLIB_DLL_SRCS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
+add_library(zlib ${ZLIB_SRCS} ${ZLIB_DLL_SRCS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
+target_include_directories(zlib INTERFACE
+	$<INSTALL_INTERFACE:include>
+	$<BUILD_INTERFACE:${PROJECT_BINARY_DIR}>
+	$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+)
+if(BUILD_SHARED_LIBS)
 	set_target_properties(zlib PROPERTIES DEFINE_SYMBOL ZLIB_DLL)
 	set_target_properties(zlib PROPERTIES SOVERSION 1)
 endif()
-if(ENABLE_STATIC)
-    add_library(zlibstatic STATIC ${ZLIB_SRCS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
-endif()
 
-if(NOT CYGWIN AND ENABLE_SHARED)
+if(NOT CYGWIN AND BUILD_SHARED_LIBS)
     # This property causes shared libraries on Linux to have the full version
     # encoded into their final filename.  We disable this on Cygwin because
     # it causes cygz-${ZLIB_FULL_VERSION}.dll to be created when cygz.dll
@@ -174,35 +173,20 @@ endif()
 
 if(UNIX)
     # On unix-like platforms the library is almost always called libz
-    if(ENABLE_SHARED)
-        set_target_properties(zlib PROPERTIES OUTPUT_NAME z)
-        if(NOT APPLE)
-            set_target_properties(zlib PROPERTIES LINK_FLAGS "-Wl,--version-script,\"${CMAKE_CURRENT_SOURCE_DIR}/zlib.map\"")
-        endif()
-    endif()
-    if(ENABLE_STATIC)
-        set_target_properties(zlibstatic PROPERTIES OUTPUT_NAME z)
+    set_target_properties(zlib PROPERTIES OUTPUT_NAME z)
+    if(NOT APPLE AND BUILD_SHARED_LIBS)
+        set_target_properties(zlib PROPERTIES LINK_FLAGS "-Wl,--version-script,\"${PROJECT_SOURCE_DIR}/zlib.map\"")
     endif()
 elseif(BUILD_SHARED_LIBS AND WIN32)
     # Creates zlib1.dll when building shared library version
     set_target_properties(zlib PROPERTIES SUFFIX "1.dll")
-elseif(ENABLE_STATIC AND WIN32)
-    set_target_properties(zlibstatic PROPERTIES OUTPUT_NAME zlib)
 endif()
 
 if(NOT SKIP_INSTALL_LIBRARIES AND NOT SKIP_INSTALL_ALL )
-    if(ENABLE_SHARED)
-        install(TARGETS zlib
-            RUNTIME DESTINATION "${INSTALL_BIN_DIR}"
-            ARCHIVE DESTINATION "${INSTALL_LIB_DIR}"
-            LIBRARY DESTINATION "${INSTALL_LIB_DIR}" )
-    endif()
-    if(ENABLE_STATIC)
-        install(TARGETS zlibstatic
-            RUNTIME DESTINATION "${INSTALL_BIN_DIR}"
-            ARCHIVE DESTINATION "${INSTALL_LIB_DIR}"
-            LIBRARY DESTINATION "${INSTALL_LIB_DIR}" )
-    endif()
+    install(TARGETS zlib EXPORT ZLIBTargets
+        RUNTIME DESTINATION "${INSTALL_BIN_DIR}"
+        ARCHIVE DESTINATION "${INSTALL_LIB_DIR}"
+        LIBRARY DESTINATION "${INSTALL_LIB_DIR}" )
 endif()
 if(NOT SKIP_INSTALL_HEADERS AND NOT SKIP_INSTALL_ALL )
     install(FILES ${ZLIB_PUBLIC_HDRS} DESTINATION "${INSTALL_INC_DIR}")
@@ -235,3 +219,9 @@ endif()
 #     target_link_libraries(minigzip64 zlib)
 #     set_target_properties(minigzip64 PROPERTIES COMPILE_FLAGS "-D_FILE_OFFSET_BITS=64")
 # endif()
+
+
+install(EXPORT ZLIBTargets
+	FILE "ZLIBTargets.cmake"
+	DESTINATION "${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/cmake"
+)
