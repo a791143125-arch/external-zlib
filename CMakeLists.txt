@@ -158,6 +158,8 @@ target_include_directories(zlib INTERFACE
 if(BUILD_SHARED_LIBS)
 	set_target_properties(zlib PROPERTIES DEFINE_SYMBOL ZLIB_DLL)
 	set_target_properties(zlib PROPERTIES SOVERSION 1)
+else()
+    set_target_properties(zlib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 if(NOT CYGWIN AND BUILD_SHARED_LIBS)
